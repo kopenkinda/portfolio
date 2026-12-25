@@ -1,0 +1,251 @@
+---
+// Hand-drawn Excalidraw doodles sitting beside the post's headline. Muted by default; hovering
+// wakes them up with a snappy 3-frame boiling line animation and a fresh random color on each one.
+import { BUTTON_FRAMES, DOODLES } from "./doodles";
+
+// Shared scale from Excalidraw units to rem so all nine keep their drawn proportions and scale with zoom.
+const UNIT_REM = 0.025;
+---
+
+<headline-doodles class="not-prose hidden grow items-center gap-x-3" aria-hidden="true">
+  <span class="flex flex-wrap items-center gap-x-[0.35rem] gap-y-2">
+    {
+      DOODLES.map((doodle, index) => (
+        <span
+          data-doodle={index}
+          class="doodle-item inline-flex cursor-pointer items-center justify-center transition-[color,transform] duration-150"
+          style={`width:${(doodle.width * UNIT_REM).toFixed(3)}rem;height:${(doodle.height * UNIT_REM).toFixed(3)}rem`}
+        >
+          <svg
+            viewBox={`0 0 ${doodle.width} ${doodle.height}`}
+            class="size-full overflow-visible"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="4.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            {doodle.frames.map((d, frame) => (
+              <path d={d} data-frame={frame} style={frame !== 0 ? "display:none" : undefined} />
+            ))}
+          </svg>
+        </span>
+      ))
+    }
+  </span>
+  <span data-doodle="button" class="doodle-item ml-auto inline-flex size-[2.5rem] shrink-0 cursor-pointer transition-[color,transform] duration-150">
+    <svg viewBox="0 0 84 84" class="size-full overflow-visible" fill="none" stroke="currentColor" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round">
+      {BUTTON_FRAMES.map(({ face, raised, pressed, rays }, frame) => (
+        <g data-frame={frame} style={frame !== 0 ? "display:none" : undefined}>
+          <path d={face} />
+          <path class="raised" d={raised} />
+          <path class="pressed" d={pressed} />
+          <path class="rays" d={rays} />
+        </g>
+      ))}
+    </svg>
+  </span>
+</headline-doodles>
+
+<style>
+  headline-doodles {
+    color: color-mix(in oklab, var(--color-paper) 34%, var(--color-ink));
+  }
+
+  .doodle-item:hover {
+    transform: scale(1.1);
+  }
+
+  /* The pressed drawing is 13 viewBox units shorter. Keep its base planted. */
+  [data-doodle="button"]:active g {
+    transform: translateY(13px);
+  }
+
+  .pressed, .rays, .doodle-item:active .raised {
+    display: none;
+  }
+
+  .doodle-item:active .pressed {
+    display: inline;
+  }
+
+  @media (hover: hover) {
+    .doodle-item:hover:not(:active) .rays {
+      display: inline;
+    }
+  }
+</style>
+
+<script>
+  const DARK_COLORS = [
+    "#ff6b6b",
+    "#ff9f43",
+    "#f7ca45",
+    "#57cc8a",
+    "#38d3b8",
+    "#54a8ff",
+    "#8b8cff",
+    "#c27dff",
+    "#ff73b9",
+    "#a8e05f",
+  ];
+
+  const LIGHT_COLORS = [
+    "#d94040",
+    "#d96b1c",
+    "#b8860b",
+    "#238c52",
+    "#148a7a",
+    "#1f74d1",
+    "#5356d6",
+    "#8942c9",
+    "#cc3b84",
+    "#5d941c",
+  ];
+
+  const FRAME_MS = 210;
+
+  const palette = () => (document.documentElement.dataset.mode === "light" ? LIGHT_COLORS : DARK_COLORS);
+
+  const shuffle = <T,>(list: T[]) => {
+    const out = [...list];
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  };
+
+  class HeadlineDoodles extends HTMLElement {
+    private cleanup: (() => void) | undefined;
+
+    connectedCallback() {
+      const article = document.querySelector("article");
+      const heading = article?.querySelector<HTMLElement>("h1");
+      if (!article || !heading) return;
+
+      // Wrap h1 and the doodle strip in a row without touching h1's own view-transition box.
+      let row = heading.parentElement;
+      if (!row || !row.hasAttribute("data-headline-row")) {
+        row = document.createElement("div");
+        row.setAttribute("data-headline-row", "");
+        row.className = "flex flex-wrap items-center gap-x-4 gap-y-2";
+        heading.parentNode?.insertBefore(row, heading);
+        row.append(heading);
+      }
+      if (this.parentElement !== row) {
+        this.classList.remove("hidden");
+        this.classList.add("inline-flex");
+        // Reparenting re-fires connectedCallback; attach listeners on the next call.
+        row.append(this);
+        return;
+      }
+
+      const items = [...this.querySelectorAll<HTMLElement>("[data-doodle]")];
+      const framesByItem = items.map((el) => [...el.querySelectorAll<SVGElement>("[data-frame]")]);
+      const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+      let active = false;
+      let locked = false;
+      let timer: number | undefined;
+      let tick = 0;
+
+      const showFrame = (itemIndex: number, frame: number) => {
+        const paths = framesByItem[itemIndex];
+        for (let f = 0; f < paths.length; f++) paths[f].style.display = f === frame ? "" : "none";
+      };
+
+      const paintAll = () => {
+        const colors = shuffle(palette());
+        items.forEach((el, i) => {
+          el.style.color = colors[i % colors.length];
+        });
+      };
+
+      const rerollOne = (el: HTMLElement) => {
+        const colors = palette();
+        const prev = el.style.color;
+        let next = colors[Math.floor(Math.random() * colors.length)];
+        if (colors.length > 1) {
+          for (let tries = 0; tries < 4 && next === prev; tries++) {
+            next = colors[Math.floor(Math.random() * colors.length)];
+          }
+        }
+        el.style.color = next;
+      };
+
+      const start = () => {
+        if (active) return;
+        active = true;
+        paintAll();
+        if (reducedMotion.matches) return;
+        tick = 1;
+        items.forEach((_, i) => showFrame(i, (tick + i) % 3));
+        timer = window.setInterval(() => {
+          tick = (tick + 1) % 3;
+          items.forEach((_, i) => showFrame(i, (tick + i) % 3));
+        }, FRAME_MS);
+      };
+
+      const stop = () => {
+        if (!active) return;
+        active = false;
+        if (timer !== undefined) clearInterval(timer);
+        timer = undefined;
+        items.forEach((el, i) => {
+          el.style.color = "";
+          showFrame(i, 0);
+        });
+      };
+
+      const onEnter = (event: PointerEvent) => {
+        if (event.pointerType === "touch") return;
+        start();
+      };
+      const onLeave = (event: PointerEvent) => {
+        if (event.pointerType === "touch" || locked) return;
+        stop();
+      };
+
+      row.addEventListener("pointerenter", onEnter);
+      row.addEventListener("pointerleave", onLeave);
+
+      const itemListeners: Array<[HTMLElement, () => void, (e: PointerEvent) => void]> = [];
+      items.forEach((el) => {
+        const onClick = () => {
+          if (!active) {
+            locked = true;
+            start();
+          } else if (locked) {
+            locked = false;
+            stop();
+          } else {
+            rerollOne(el);
+          }
+        };
+        const onItemEnter = (e: PointerEvent) => {
+          if (e.pointerType !== "touch" && active) rerollOne(el);
+        };
+        el.addEventListener("click", onClick);
+        el.addEventListener("pointerenter", onItemEnter);
+        itemListeners.push([el, onClick, onItemEnter]);
+      });
+
+      this.cleanup = () => {
+        stop();
+        row?.removeEventListener("pointerenter", onEnter);
+        row?.removeEventListener("pointerleave", onLeave);
+        itemListeners.forEach(([el, onClick, onItemEnter]) => {
+          el.removeEventListener("click", onClick);
+          el.removeEventListener("pointerenter", onItemEnter);
+        });
+      };
+    }
+
+    disconnectedCallback() {
+      this.cleanup?.();
+    }
+  }
+
+  if (!customElements.get("headline-doodles")) customElements.define("headline-doodles", HeadlineDoodles);
+</script>

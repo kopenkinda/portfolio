@@ -1,0 +1,81 @@
+---
+// Lightweight click-to-play YouTube embed. Loads the iframe only when clicked so the page stays fast.
+import { PlayIcon } from "@hugeicons/core-free-icons";
+import Icon from "../../Icon.astro";
+
+interface Props {
+  video: string;
+  title: string;
+  caption?: string;
+}
+
+const { video, title, caption } = Astro.props;
+const watchUrl = `https://www.youtube.com/watch?v=${video}`;
+const thumbUrl = `https://i.ytimg.com/vi/${video}/maxresdefault.jpg`;
+---
+
+<figure class="not-prose my-8 flex flex-col gap-2">
+  <youtube-embed
+    data-video={video}
+    data-title={title}
+    class="relative block aspect-video w-full overflow-hidden rounded-sm border border-ash/15 bg-ink"
+  >
+    <button
+      type="button"
+      data-play
+      aria-label={`Play ${title}`}
+      class="group relative block size-full cursor-pointer text-left"
+    >
+      <img
+        src={thumbUrl}
+        alt={title}
+        loading="lazy"
+        decoding="async"
+        class="size-full object-cover transition-transform duration-300 group-hover:scale-[1.015]"
+      />
+      <span class="absolute inset-0 bg-ink/25 transition-colors group-hover:bg-ink/15"></span>
+      <span
+        class="absolute top-1/2 left-1/2 grid size-14 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-paper/60 bg-ink/75 text-paper backdrop-blur-xs transition-transform duration-200 group-hover:scale-105 group-hover:border-paper"
+      >
+        <Icon icon={PlayIcon} class="size-5 translate-x-[0.06em]" />
+      </span>
+    </button>
+  </youtube-embed>
+  <figcaption class="flex items-baseline justify-between gap-3 text-sm text-ash">
+    <span>{caption ?? title}</span>
+    <a
+      href={watchUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      class="shrink-0 underline decoration-accent underline-offset-4 transition-colors hover:text-paper hover:decoration-paper"
+      >YouTube</a
+    >
+  </figcaption>
+</figure>
+
+<script>
+  class YouTubeEmbed extends HTMLElement {
+    connectedCallback() {
+      const button = this.querySelector<HTMLButtonElement>("[data-play]");
+      const video = this.dataset.video;
+      const title = this.dataset.title ?? "YouTube video";
+      if (!button || !video) return;
+
+      button.addEventListener(
+        "click",
+        () => {
+          const iframe = document.createElement("iframe");
+          iframe.src = `https://www.youtube-nocookie.com/embed/${video}?autoplay=1&rel=0`;
+          iframe.title = title;
+          iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
+          iframe.allowFullscreen = true;
+          iframe.className = "size-full border-0";
+          this.replaceChildren(iframe);
+        },
+        { once: true },
+      );
+    }
+  }
+
+  if (!customElements.get("youtube-embed")) customElements.define("youtube-embed", YouTubeEmbed);
+</script>

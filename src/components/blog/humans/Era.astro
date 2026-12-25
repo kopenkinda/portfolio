@@ -1,0 +1,77 @@
+---
+import { Image } from "astro:assets";
+
+interface Props {
+  date: string;
+  tool: string;
+  image?: ImageMetadata;
+  alt?: string;
+}
+
+const { date, tool, image, alt } = Astro.props;
+---
+
+<section class="era">
+  <header class="not-prose mb-5">
+    <span class="date text-sm text-ash">{date}</span>
+    <h2 class="mt-1 font-display text-2xl font-medium tracking-tight">{tool}</h2>
+  </header>
+  {image && (
+    <figure class="not-prose mb-6">
+      <Image src={image} alt={alt!} width={1200} data-zoom class="w-full rounded-sm" />
+      <figcaption class="mt-2 text-sm leading-snug text-ash"><slot name="credit" /></figcaption>
+    </figure>
+  )}
+  <slot />
+</section>
+
+<style>
+  .era {
+    position: relative;
+    margin-top: 4rem;
+    --line: color-mix(in oklab, var(--color-ash) 35%, transparent);
+  }
+
+  .date {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+  }
+
+  .date::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid var(--line);
+  }
+
+  figcaption :global(a) {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+    text-decoration-color: var(--color-accent);
+  }
+
+  @media (min-width: 42rem) {
+    .era:not(:last-of-type)::before {
+      content: "";
+      position: absolute;
+      left: -1.5rem;
+      top: 0.625rem;
+      bottom: -4.625rem;
+      border-left: 1px solid var(--line);
+      z-index: -1;
+    }
+
+    .date::before {
+      content: "";
+      position: absolute;
+      left: -1.75rem;
+      width: 0.55rem;
+      height: 0.55rem;
+      background: var(--color-ink);
+      border: 0.1rem solid var(--color-ash);
+      border-radius: 50%;
+    }
+
+    .date::after { display: none; }
+  }
+</style>

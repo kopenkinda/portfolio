@@ -1,0 +1,78 @@
+---
+// Horizontal zoomable gallery rail for artworks and AI reference stills in this post.
+import type { ImageMetadata } from "astro";
+import { getImage, Image } from "astro:assets";
+
+export interface ArtItem {
+  src: ImageMetadata;
+  alt: string;
+  title: string;
+  detail?: string;
+  url?: string;
+}
+
+interface Props {
+  items: ArtItem[];
+  label: string;
+}
+
+const { items, label } = Astro.props;
+
+const rendered = await Promise.all(
+  items.map(async (item) => {
+    const width = Math.min(item.src.width, 2400);
+    const large = await getImage({ src: item.src, width });
+    return {
+      ...item,
+      zoom: { "data-zoom": "", "data-zoom-src": large.src, "data-zoom-width": width },
+    };
+  }),
+);
+---
+
+<div
+  tabindex="0"
+  role="region"
+  aria-label={label}
+  class="art-rail not-prose my-8 flex snap-x snap-mandatory items-start gap-3 overflow-x-auto pb-3"
+>
+  {
+    rendered.map((item) => (
+      <figure class="flex w-min flex-none snap-start flex-col gap-2">
+        <Image
+          {...item.zoom}
+          src={item.src}
+          alt={item.alt}
+          height={640}
+          class="h-[50vw] w-auto max-w-none rounded-sm border border-ash/15 sm:h-76"
+        />
+        <figcaption class="text-sm leading-snug text-ash">
+          {item.url ? (
+            <a
+              href={item.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-paper underline decoration-accent underline-offset-4 transition-colors hover:decoration-paper"
+            >
+              {item.title}
+            </a>
+          ) : (
+            <span class="text-paper">{item.title}</span>
+          )}
+          {item.detail && <span class="block text-ash">{item.detail}</span>}
+        </figcaption>
+      </figure>
+    ))
+  }
+</div>
+
+<style>
+  .art-rail {
+    --gutter: max(1rem, calc((100vw - 36rem) / 2 + 1rem));
+    margin-inline: calc(var(--gutter) * -1);
+    padding-inline: var(--gutter);
+    scroll-padding-inline: var(--gutter);
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--color-ash) 40%, transparent) transparent;
+  }
+</style>
