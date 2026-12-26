@@ -76,7 +76,7 @@ layout's head before paint. Icons show the current state.
 From 1 December to 6 January, by the visitor's clock, snow falls on every page
 (`src/components/Snow.astro`) and settles on headings, images, cards and the bottom of the page. The
 head script in Layout sets `data-snow` on `<html>` in season, and the snowflake button turns it off.
-Snow stays behind the content, turns faint behind text (`WORDS`) and doesn't settle on small text, so
+Snow stays behind the content, fades out behind text (`WORDS`) and doesn't settle on small text, so
 it never gets in the way of reading. To let it settle on something new, add it to `TEXT` (follows the
 letters) or `BOXES` (follows the top edge).
 
