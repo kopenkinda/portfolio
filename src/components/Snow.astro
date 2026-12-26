@@ -44,6 +44,8 @@
   // edges are feathered; and images in a sideways rail, which would slide out from under their snow.
   const TEXT = "main :is(h1, h2, h3)";
   const BOXES = "main img:not(andorra-scene *, .wall-rail *), main pre, youtube-audio";
+  // Text that flakes turn faint behind.
+  const WORDS = "site-controls, main :is(h1, h2, h3, p, li, pre, figcaption, nav), a:has(+ main), footer";
 
   const PX = 2; // settled snow is measured in half CSS pixels: columns this fine, grains this high
   const HEADROOM = 16; // CSS pixels of room for snow above an element
@@ -109,11 +111,11 @@
       const ctx = canvas.getContext("2d")!;
       const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
       const button = document.querySelector("[data-control=snow]");
-      const column = document.querySelector("main")!;
       const on = () => root.dataset.snow === "on";
       let color = "";
       let drifts: Drift[] = [];
       let flakes: Flake[] = [];
+      let words: DOMRect[] = []; // where text is on the page
       const changed = new Set<Drift>();
 
       const flake = (): Flake => ({ x: between(0, innerWidth), y: scrollY + between(0, innerHeight), r: between(0.7, 2.3), phase: between(0, 7), vx: 0, vy: 0 });
@@ -173,8 +175,16 @@
         return drift;
       };
 
+      const findWords = () => {
+        words = [...document.querySelectorAll(WORDS)].map((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          return new DOMRect(x + scrollX, y + scrollY, width, height);
+        });
+      };
+
       const layout = () => {
         if (!on()) return;
+        findWords();
         const next = [...document.querySelectorAll(`body, ${TEXT}, ${BOXES}`)]
           .filter((el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
           .map(measure);
@@ -229,14 +239,15 @@
         flakes = flakes.filter((f) => !fall(f, now / 1000, dt));
         changed.forEach(paint);
         changed.clear();
+        // The whole canvas, not the window: a phone's window can shrink after load without a resize.
+        ctx.resetTransform();
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, -scrollY * devicePixelRatio);
-        ctx.clearRect(0, scrollY, innerWidth, innerHeight);
         ctx.fillStyle = color;
-        const { left, right } = column.getBoundingClientRect();
         for (const f of flakes) {
-          // Faint behind the text column, so a flake passing a letter doesn't hide it.
-          const inside = Math.min(1, Math.max(0, Math.min(f.x - left, right - f.x) / 16 + 1));
-          ctx.globalAlpha = (0.25 + f.r * 0.28) * (1 - 0.65 * inside);
+          // Faint behind text: grey text keeps a contrast of 4.5 even over the largest flake.
+          const inside = Math.max(...words.map((box) => Math.min(f.x - box.left, box.right - f.x, f.y - box.top, box.bottom - f.y)));
+          ctx.globalAlpha = (0.25 + f.r * 0.28) * (1 - 0.85 * Math.min(1, Math.max(0, inside / 16 + 1)));
           ctx.beginPath();
           ctx.arc(f.x, f.y, f.r, 0, 7);
           ctx.fill();
@@ -251,6 +262,7 @@
         color = getComputedStyle(this).color;
         drifts.forEach(paint);
         if (still) return;
+        findWords();
         [canvas.width, canvas.height] = [innerWidth * devicePixelRatio, innerHeight * devicePixelRatio];
         flakes = Array.from({ length: (innerWidth * innerHeight) / AREA }, (_, i) => flakes[i] ?? flake());
         last = performance.now();
@@ -290,13 +302,14 @@
         layout();
       };
       button?.addEventListener("click", () => {
-        set(on() ? "off" : "on");
+        const next = on() ? "off" : "on";
         try {
-          if (on()) localStorage.removeItem("snow");
+          if (next === "on") localStorage.removeItem("snow");
           else localStorage.setItem("snow", "off");
         } catch {
           // Storage blocked: the change still applies to this page.
         }
+        set(next);
       });
       // Going back can restore a page as it was left: follow a choice made since on another page.
       addEventListener("pageshow", (event) => {
