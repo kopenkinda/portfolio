@@ -87,7 +87,7 @@
   }
 
   /** Drops a grain on a column. It rolls downhill until the slope holds it, so snow heaps up on flat
-      tops and gathers in the dips of letters. Returns the column it rolled off at, or -1. */
+      tops and gathers in the dips of letters. Returns the column it rolled off at, if it did. */
   function drop({ base, snow, max }: Drift, column: number) {
     for (;;) {
       const height = snow[column];
@@ -99,7 +99,6 @@
       if (!Number.isFinite(base[column] ?? Infinity)) return column;
     }
     if (snow[column] < max) snow[column]++;
-    return -1;
   }
 
   class SnowFall extends HTMLElement {
@@ -110,6 +109,7 @@
       const ctx = canvas.getContext("2d")!;
       const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
       const button = document.querySelector("[data-control=snow]");
+      const column = document.querySelector("main")!;
       const on = () => root.dataset.snow === "on";
       let color = "";
       let drifts: Drift[] = [];
@@ -199,7 +199,7 @@
           if (!(before < top && f.y >= top)) continue;
           changed.add(drift);
           const off = drop(drift, c);
-          if (off >= 0) {
+          if (off !== undefined) {
             // Rolled off the side: it falls on from there.
             f.x = drift.left + off / PX;
             continue;
@@ -232,8 +232,11 @@
         ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, -scrollY * devicePixelRatio);
         ctx.clearRect(0, scrollY, innerWidth, innerHeight);
         ctx.fillStyle = color;
+        const { left, right } = column.getBoundingClientRect();
         for (const f of flakes) {
-          ctx.globalAlpha = 0.25 + f.r * 0.28;
+          // Faint behind the text column, so a flake passing a letter doesn't hide it.
+          const inside = Math.min(1, Math.max(0, Math.min(f.x - left, right - f.x) / 16 + 1));
+          ctx.globalAlpha = (0.25 + f.r * 0.28) * (1 - 0.65 * inside);
           ctx.beginPath();
           ctx.arc(f.x, f.y, f.r, 0, 7);
           ctx.fill();
@@ -281,16 +284,23 @@
         },
         { passive: true },
       );
+      const set = (state: "on" | "off") => {
+        root.dataset.snow = state;
+        start();
+        layout();
+      };
       button?.addEventListener("click", () => {
-        root.dataset.snow = on() ? "off" : "on";
+        set(on() ? "off" : "on");
         try {
           if (on()) localStorage.removeItem("snow");
           else localStorage.setItem("snow", "off");
         } catch {
           // Storage blocked: the change still applies to this page.
         }
-        start();
-        layout();
+      });
+      // Going back can restore a page as it was left: follow a choice made since on another page.
+      addEventListener("pageshow", (event) => {
+        if (event.persisted) set(localStorage.getItem("snow") === "off" ? "off" : "on");
       });
       addEventListener("resize", start);
       document.addEventListener("themechange", start);
