@@ -4,6 +4,7 @@ import {
   Cancel01Icon,
   GithubIcon,
   Moon02Icon,
+  SnowflakeIcon,
   Sun03Icon,
   VolumeHighIcon,
   VolumeMute02Icon,
@@ -12,6 +13,7 @@ import { Font } from "astro:assets";
 import Icon from "../components/Icon.astro";
 import HourglassTint from "../components/hourglass/HourglassTint.astro";
 import ImageZoom from "../components/ImageZoom.astro";
+import Snow from "../components/Snow.astro";
 import "../styles/global.css";
 
 interface Props {
@@ -130,6 +132,11 @@ const control = "h-8 cursor-pointer items-center justify-center gap-1.5 rounded-
       try {
         const root = document.documentElement;
         if (localStorage.getItem("mode") === "light") root.dataset.mode = "light";
+        // Snow falls from 1 December to 6 January (see src/components/Snow.astro).
+        const today = new Date();
+        if (today.getMonth() === 11 || (today.getMonth() === 0 && today.getDate() <= 6)) {
+          root.dataset.snow = localStorage.getItem("snow") === "off" ? "off" : "on";
+        }
         // Sound shows as on once an interaction in this tab has unlocked audio, unless turned off.
         if (localStorage.getItem("sound") !== "off" && sessionStorage.getItem("sound-unlocked")) {
           root.dataset.sound = "on";
@@ -162,9 +169,10 @@ const control = "h-8 cursor-pointer items-center justify-center gap-1.5 rounded-
   </head>
   <body class="min-h-dvh">
     <div class="mx-auto max-w-xl px-4 pt-6 pb-16">
-      <!-- Site controls: colours and sound. While a wall theme is on, its name replaces the mode
-           switch, and pressing it goes back to the mode. Icons show the current state. Every icon
-           sits 0.1em low, on the text's optical centre, so icons and the theme name share a line. -->
+      <!-- Site controls: colours, sound, and snow in its season. While a wall theme is on, its name
+           replaces the mode switch, and pressing it goes back to the mode. Icons show the current
+           state. Every icon sits 0.1em low, on the text's optical centre, so icons and the theme
+           name share a line. -->
       <site-controls class="-mr-2 flex justify-end gap-1 text-sm">
         <button type="button" data-control="mode" class={`${control} inline-flex w-8 in-data-themed:hidden`} aria-label="Light mode" title="Light mode">
           <Icon icon={Moon02Icon} class="size-4 translate-y-[0.1em] in-data-[mode=light]:hidden" />
@@ -180,6 +188,9 @@ const control = "h-8 cursor-pointer items-center justify-center gap-1.5 rounded-
             if (name) document.getElementById("theme-name").textContent = name;
           } catch {}
         </script>
+        <button type="button" data-control="snow" class={`${control} hidden w-8 in-data-snow:inline-flex`} aria-label="Snow" title="Snow">
+          <Icon icon={SnowflakeIcon} class="size-4 translate-y-[0.1em] in-data-[snow=off]:opacity-40" />
+        </button>
         <button type="button" data-control="sound" class={`${control} inline-flex w-8`} aria-label="Sound" title="Sound">
           <Icon icon={VolumeMute02Icon} class="size-4 translate-y-[0.1em] in-data-[sound=on]:hidden" />
           <Icon icon={VolumeHighIcon} class="hidden size-4 translate-y-[0.1em] in-data-[sound=on]:block" />
@@ -265,5 +276,6 @@ const control = "h-8 cursor-pointer items-center justify-center gap-1.5 rounded-
     </script>
     <ImageZoom />
     <HourglassTint />
+    <Snow />
   </body>
 </html>

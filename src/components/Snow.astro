@@ -1,0 +1,307 @@
+---
+// Snow over the Christmas season (1 December to 6 January by the visitor's clock). Flakes fall behind
+// the page and settle on what they meet: the letters of headings, the tops of images and cards,
+// and the bottom of the page. The pointer blows flakes about and brushes settled snow off.
+//
+// <html data-snow="on|off"> holds the state, and is missing out of season: the head script in
+// Layout.astro sets it before paint, and the snowflake in the site controls switches it.
+//
+// Flakes fall on one canvas fixed to the window. Settled snow gets a canvas per element, placed on
+// the page, so it scrolls with its element exactly and is only redrawn when it changes.
+---
+
+<snow-fall aria-hidden="true">
+  <canvas class="pointer-events-none fixed inset-0 -z-1 size-full"></canvas>
+</snow-fall>
+
+<style>
+  /* An icy blue, so it reads as snow against the text, with some of the theme's ash so it shows on
+     light pages and suits every theme. */
+  snow-fall {
+    color: color-mix(in oklab, var(--color-ash) 25%, #cfe3ff);
+  }
+
+  :global(:root:not([data-snow="on"])) snow-fall {
+    display: none;
+  }
+
+  snow-fall :global(.drift) {
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+    animation: settle 1s ease-out;
+  }
+
+  @keyframes settle {
+    from {
+      opacity: 0;
+    }
+  }
+</style>
+
+<script>
+  // What snow settles on. Left out: small links, which get hard to read; the home page's map, whose
+  // edges are feathered; and images in a sideways rail, which would slide out from under their snow.
+  const TEXT = "main :is(h1, h2, h3)";
+  const BOXES = "main img:not(andorra-scene *, .wall-rail *), main pre, youtube-audio";
+
+  const PX = 2; // settled snow is measured in half CSS pixels: columns this fine, grains this high
+  const HEADROOM = 16; // CSS pixels of room for snow above an element
+  const AREA = 13000; // CSS pixels of window per flake
+  const GRAINS = 7; // how much a flake leaves behind, times its radius squared
+  const DUSTING = 1.5; // grains per column already there when a page opens
+  const BRUSH = 12; // CSS pixels around the pointer that lose their snow
+  const GUST = 90; // CSS pixels around the pointer where flakes get blown along
+
+  /** The snow on one element. For each column: where the element's top is, and the snow on it. */
+  type Drift = { el: Element; canvas: HTMLCanvasElement; left: number; top: number; base: Float32Array; snow: Float32Array; max: number };
+  /** `vx` and `vy` are a push from the pointer, on top of its fall. A crumb was brushed off, and is gone once it lands. */
+  type Flake = { x: number; y: number; r: number; phase: number; vx: number; vy: number; crumb?: boolean };
+
+  const between = (a: number, b: number) => a + Math.random() * (b - a);
+
+  /** The highest inked pixel in each column of an element's text, drawn letter by letter where the
+      browser put each one. Infinity where there's no ink. */
+  function letterTops(el: Element, box: DOMRect, base: Float32Array) {
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [base.length, Math.ceil((box.height + HEADROOM) * PX)];
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    ctx.scale(PX, PX);
+    const range = document.createRange();
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.parentElement!.closest(".sr-only")) continue;
+      const style = getComputedStyle(node.parentElement!);
+      ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const ascent = ctx.measureText("x").fontBoundingBoxAscent;
+      let at = 0;
+      for (const letter of node.textContent!) {
+        range.setStart(node, at);
+        range.setEnd(node, (at += letter.length));
+        const rect = range.getBoundingClientRect();
+        ctx.fillText(letter, rect.left - box.left, rect.top - box.top + HEADROOM + ascent);
+      }
+    }
+    const { data, width } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    for (let i = data.length / 4 - 1; i >= 0; i--) if (data[i * 4 + 3] > 110) base[i % width] = Math.floor(i / width);
+  }
+
+  /** Drops a grain on a column. It rolls downhill until the slope holds it, so snow heaps up on flat
+      tops and gathers in the dips of letters. Returns the column it rolled off at, or -1. */
+  function drop({ base, snow, max }: Drift, column: number) {
+    for (;;) {
+      const height = snow[column];
+      const [left, right] = [column - 1, column + 1].map((c) =>
+        Number.isFinite(base[c] ?? Infinity) ? base[c] - snow[c] - base[column] + height : height,
+      );
+      if (Math.max(left, right) <= 1) break;
+      column += left > right || (left === right && Math.random() < 0.5) ? -1 : 1;
+      if (!Number.isFinite(base[column] ?? Infinity)) return column;
+    }
+    if (snow[column] < max) snow[column]++;
+    return -1;
+  }
+
+  class SnowFall extends HTMLElement {
+    async connectedCallback() {
+      const root = document.documentElement;
+      if (!root.dataset.snow) return;
+      const canvas = this.querySelector("canvas")!;
+      const ctx = canvas.getContext("2d")!;
+      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const button = document.querySelector("[data-control=snow]");
+      const on = () => root.dataset.snow === "on";
+      let color = "";
+      let drifts: Drift[] = [];
+      let flakes: Flake[] = [];
+      const changed = new Set<Drift>();
+
+      const flake = (): Flake => ({ x: between(0, innerWidth), y: scrollY + between(0, innerHeight), r: between(0.7, 2.3), phase: between(0, 7), vx: 0, vy: 0 });
+
+      const paint = ({ canvas, base, snow }: Drift) => {
+        const ctx = canvas.getContext("2d")!;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = color;
+        for (let c = 0; c < base.length; c++) {
+          if (base[c] === Infinity) continue;
+          // The surface is averaged with its neighbours, so it's soft and single grains don't show.
+          let [surface, depth, count] = [0, 0, 0];
+          for (let n = c - 4; n <= c + 4; n++) {
+            if (!(Math.abs(base[n] - base[c]) < 8)) continue;
+            surface += base[n] - snow[n];
+            depth += snow[n];
+            count++;
+          }
+          const height = base[c] - surface / count;
+          // Reaches a little below the top, behind the element, so no gap shows between them.
+          if (depth / count > 0.5 && height > 0) ctx.fillRect(c, base[c] - height, 1, height + 1);
+        }
+      };
+
+      /** Finds an element's top edge. Snow already on it stays if its width hasn't changed. */
+      const measure = (el: Element): Drift => {
+        const box = el.getBoundingClientRect();
+        const before = drifts.find((drift) => drift.el === el);
+        const base = new Float32Array(Math.ceil(box.width * PX)).fill(Infinity);
+        const style = getComputedStyle(el);
+        const text = el.matches(TEXT);
+        const ground = el === document.body;
+        if (text) letterTops(el, box, base);
+        else {
+          const radius = ground ? 0 : parseFloat(style.borderTopLeftRadius) * PX;
+          base.forEach((_, c) => {
+            const corner = Math.max(0, radius - Math.min(c, base.length - 1 - c));
+            base[c] = HEADROOM * PX + radius - Math.sqrt(radius ** 2 - corner ** 2);
+          });
+        }
+        const canvas = before?.canvas ?? document.createElement("canvas");
+        const height = text ? box.height + HEADROOM : HEADROOM + (ground ? 0 : 4);
+        const [left, top] = [box.left + scrollX, (ground ? box.bottom : box.top) + scrollY - HEADROOM];
+        [canvas.width, canvas.height, canvas.className] = [base.length, Math.ceil(height * PX), "drift"];
+        canvas.style.cssText = `left:${left}px;top:${top}px;width:${base.length / PX}px;height:${canvas.height / PX}px`;
+        const max = (text ? parseFloat(style.fontSize) * 0.2 : ground ? 14 : 7) * PX;
+        const kept = before?.snow.length === base.length;
+        const drift = { el, canvas, left, top, base, max, snow: kept ? before!.snow : new Float32Array(base.length) };
+        if (!kept) {
+          const seed = between(0, 7);
+          for (let i = 0; i < base.length * DUSTING * (ground ? 8 : 2); i++) {
+            const c = Math.floor(Math.random() * base.length);
+            // Thicker in some places than others, like snow the wind has moved.
+            if (base[c] < Infinity && Math.random() < 0.6 + 0.4 * Math.sin(c / 60 + seed)) drop(drift, c);
+          }
+        }
+        return drift;
+      };
+
+      const layout = () => {
+        if (!on()) return;
+        const next = [...document.querySelectorAll(`body, ${TEXT}, ${BOXES}`)]
+          .filter((el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+          .map(measure);
+        for (const { canvas } of drifts) if (!next.some((drift) => drift.canvas === canvas)) canvas.remove();
+        drifts = next;
+        for (const drift of drifts) {
+          if (!drift.canvas.isConnected) this.append(drift.canvas);
+          paint(drift);
+        }
+      };
+
+      /** Moves a flake; true once it's gone. */
+      const fall = (f: Flake, t: number, dt: number) => {
+        const before = f.y;
+        f.y += (12 + f.r * 20 + f.vy) * dt;
+        f.x += (Math.sin(t * 0.8 + f.phase) * 12 + f.vx) * dt;
+        f.vx -= f.vx * Math.min(1, dt * 2);
+        f.vy -= f.vy * Math.min(1, dt * 2);
+        for (const drift of drifts) {
+          const c = Math.floor((f.x - drift.left) * PX);
+          const top = drift.top + (drift.base[c] - drift.snow[c]) / PX;
+          if (!(before < top && f.y >= top)) continue;
+          changed.add(drift);
+          const off = drop(drift, c);
+          if (off >= 0) {
+            // Rolled off the side: it falls on from there.
+            f.x = drift.left + off / PX;
+            continue;
+          }
+          for (let i = f.r ** 2 * GRAINS; i > 1; i--) {
+            const at = c + Math.round(between(-2, 2) * f.r * PX);
+            if (drift.base[at] < Infinity) drop(drift, at);
+          }
+          if (!f.crumb) Object.assign(f, flake(), { y: scrollY - 5 });
+          return f.crumb;
+        }
+        // Out of the window, by falling or by scrolling: back in at the other end, as far in as it
+        // was out, so a long scroll doesn't line them all up along the edge.
+        const span = innerHeight + 10;
+        const y = f.y - scrollY + 5;
+        if (y >= 0 && y < span) return false;
+        f.y = scrollY - 5 + (((y % span) + span) % span);
+        f.x = between(0, innerWidth);
+        return f.crumb;
+      };
+
+      let frame = 0;
+      let last = 0;
+      const tick = (now: number) => {
+        const dt = Math.min((now - last) / 1000, 0.05);
+        last = now;
+        flakes = flakes.filter((f) => !fall(f, now / 1000, dt));
+        changed.forEach(paint);
+        changed.clear();
+        ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, -scrollY * devicePixelRatio);
+        ctx.clearRect(0, scrollY, innerWidth, innerHeight);
+        ctx.fillStyle = color;
+        for (const f of flakes) {
+          ctx.globalAlpha = 0.25 + f.r * 0.28;
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r, 0, 7);
+          ctx.fill();
+        }
+        frame = requestAnimationFrame(tick);
+      };
+
+      const start = () => {
+        cancelAnimationFrame(frame);
+        button?.setAttribute("aria-pressed", String(on()));
+        if (!on()) return;
+        color = getComputedStyle(this).color;
+        drifts.forEach(paint);
+        if (still) return;
+        [canvas.width, canvas.height] = [innerWidth * devicePixelRatio, innerHeight * devicePixelRatio];
+        flakes = Array.from({ length: (innerWidth * innerHeight) / AREA }, (_, i) => flakes[i] ?? flake());
+        last = performance.now();
+        frame = requestAnimationFrame(tick);
+      };
+
+      addEventListener(
+        "pointermove",
+        ({ pageX, pageY, movementX, movementY }) => {
+          if (!on() || still) return;
+          for (const f of flakes) {
+            const near = Math.max(0, 1 - Math.hypot(f.x - pageX, f.y - pageY) / GUST);
+            f.vx += movementX * near * 2;
+            f.vy += movementY * near;
+          }
+          for (const drift of drifts) {
+            const { base, snow, left, top } = drift;
+            const middle = Math.round((pageX - left) * PX);
+            let brushed = 0;
+            for (let c = Math.max(0, middle - BRUSH * PX); c < Math.min(base.length, middle + BRUSH * PX); c++) {
+              const [x, y] = [left + c / PX, top + base[c] / PX];
+              if (!snow[c] || Math.hypot(x - pageX, y - pageY) > BRUSH) continue;
+              brushed += snow[c];
+              snow[c] = 0;
+              changed.add(drift);
+              if (brushed < 12) continue;
+              brushed = 0;
+              flakes.push({ ...flake(), x, y: y + 1, r: between(0.6, 1.4), vx: movementX * 4 + between(-20, 20), vy: between(-50, 0), crumb: true });
+            }
+          }
+        },
+        { passive: true },
+      );
+      button?.addEventListener("click", () => {
+        root.dataset.snow = on() ? "off" : "on";
+        try {
+          if (on()) localStorage.removeItem("snow");
+          else localStorage.setItem("snow", "off");
+        } catch {
+          // Storage blocked: the change still applies to this page.
+        }
+        start();
+        layout();
+      });
+      addEventListener("resize", start);
+      document.addEventListener("themechange", start);
+      start();
+
+      // Text can only be measured in its own font, and once it has finished moving into place.
+      await document.fonts.ready;
+      await Promise.allSettled([...document.querySelectorAll(".appear")].flatMap((el) => el.getAnimations()).map((a) => a.finished));
+      new ResizeObserver(layout).observe(document.body);
+    }
+  }
+
+  if (!customElements.get("snow-fall")) customElements.define("snow-fall", SnowFall);
+</script>

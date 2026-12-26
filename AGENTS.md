@@ -63,13 +63,21 @@ A theme can also set `texture` (`dots` or `bricks`) to replace the page's backgr
 
 ## Site controls
 
-The top bar (`site-controls` in `src/layouts/Layout.astro`) has two icon buttons. The first switches
+The top bar (`site-controls` in `src/layouts/Layout.astro`) has two icon buttons, and a third in the snow season. The first switches
 between the dark and light mode (`data-mode="light"` on `<html>`, palette in `global.css`); while a
 wall theme is on, the theme's name replaces it, and pressing the name resets the theme. The second
 turns link sounds on and off (`data-sound="on"`). Sound is on by default, but browsers block audio
 until the first click or key press, so the icon shows muted until then; only pressing the speaker
 saves a choice. Choices are saved in localStorage and re-applied by the inline script in the
 layout's head before paint. Icons show the current state.
+
+## Snow
+
+From 1 December to 6 January, by the visitor's clock, snow falls on every page
+(`src/components/Snow.astro`) and settles on headings, images, cards and the bottom of the page. The
+head script in Layout sets `data-snow` on `<html>` in season, and the snowflake button turns it off.
+Snow stays behind the content, and off small text, so it never gets in the way of reading. To let it
+settle on something new, add it to `TEXT` (follows the letters) or `BOXES` (follows the top edge).
 
 ## Home scene
 
